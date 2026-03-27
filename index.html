@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arcane Hands</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&family=Raleway:wght@100;200;300&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body { background: #000; overflow: hidden; font-family: 'Raleway', sans-serif; }
+
+        canvas { position: absolute; top: 0; left: 0; }
+        #output_canvas { transform: scaleX(-1); }
+        #trail_canvas  { transform: scaleX(-1); pointer-events: none; z-index: 2; }
+
+        video { display: none; }
+
+        /* ── UI Shell ── */
+        #ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+
+        /* ── Intro overlay ── */
+        #intro {
+            position: fixed; inset: 0; z-index: 100;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            background: #000;
+            animation: introFade 1s ease 2.5s forwards;
+        }
+        #intro-title {
+            font-family: 'Cormorant Garamond', serif;
+            font-style: italic; font-weight: 300;
+            font-size: clamp(48px, 8vw, 96px);
+            letter-spacing: 0.18em;
+            background: linear-gradient(120deg, #ff8fcf, #7ef5f5, #ff8fcf);
+            background-size: 200%;
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+            background-clip: text;
+            animation: shimmer 3s linear infinite, titleReveal 1s ease 0.3s both;
+        }
+        #intro-sub {
+            font-size: 11px; letter-spacing: 0.55em; text-transform: uppercase;
+            color: rgba(255,255,255,0.3); margin-top: 18px;
+            animation: titleReveal 1s ease 0.8s both;
+        }
+        @keyframes shimmer { from { background-position: 0% } to { background-position: 200% } }
+        @keyframes titleReveal { from { opacity:0; transform: translateY(16px); } to { opacity:1; transform: translateY(0); } }
+        @keyframes introFade { to { opacity: 0; pointer-events: none; } }
+
+        /* ── Title bar ── */
+        #title-bar {
+            position: absolute; top: 0; left: 0; right: 0;
+            padding: 22px 36px 18px;
+            display: flex; align-items: flex-end; gap: 14px;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.55), transparent);
+        }
+        #app-name {
+            font-family: 'Cormorant Garamond', serif;
+            font-style: italic; font-weight: 300; font-size: 28px;
+            letter-spacing: 0.12em;
+            background: linear-gradient(120deg, #ff8fcf, #7ef5f5);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+            filter: drop-shadow(0 0 14px rgba(255,120,210,0.5));
+        }
+        #app-sub {
+            font-size: 10px; letter-spacing: 0.35em; text-transform: uppercase;
+            color: rgba(255,255,255,0.3); padding-bottom: 4px;
+        }
+
+        /* ── Score / combo ── */
+        #score-wrap {
+            position: absolute; top: 22px; left: 50%; transform: translateX(-50%);
+            display: flex; flex-direction: column; align-items: center; gap: 4px;
+        }
+        #score-val {
+            font-family: 'Cormorant Garamond', serif; font-style: italic;
+            font-size: 38px; font-weight: 300; letter-spacing: 0.05em;
+            background: linear-gradient(120deg, #ff8fcf, #7ef5f5);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+            transition: transform 0.15s;
+        }
+        #score-val.bump { transform: scale(1.35); }
+        #combo-label {
+            font-size: 9px; letter-spacing: 0.4em; text-transform: uppercase;
+            color: rgba(255,255,255,0.0); transition: color 0.4s;
+        }
+        #combo-label.visible { color: rgba(255,200,100,0.85); }
+
+        /* ── Mode panel ── */
+        #mode-panel {
+            position: absolute; bottom: 36px; left: 50%; transform: translateX(-50%);
+            pointer-events: all;
+            display: flex; flex-direction: column; align-items: center; gap: 16px;
+        }
+        #mode-label { font-size: 9px; letter-spacing: 0.45em; text-transform: uppercase; color: rgba(255,255,255,0.25); }
+        #mode-buttons { display: flex; gap: 12px; align-items: center; }
+
+        .mode-btn {
+            cursor: pointer; padding: 10px 22px; border-radius: 40px;
+            border: 1px solid rgba(255,255,255,0.12);
+            background: rgba(0,0,0,0.4);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            color: rgba(255,255,255,0.45);
+            font-family: 'Raleway', sans-serif; font-size: 11px; font-weight: 200;
+            letter-spacing: 0.25em; text-transform: uppercase;
+            transition: all 0.4s ease; user-select: none;
+        }
+        .mode-btn:hover { color: rgba(255,255,255,0.8); border-color: rgba(255,255,255,0.25); background: rgba(255,255,255,0.06); }
+        .mode-btn.active { color: #fff; }
+        .mode-btn.active.pink-cyan {
+            background: linear-gradient(135deg, rgba(255,100,180,0.22), rgba(50,220,220,0.22));
+            border-color: rgba(255,150,210,0.45);
+            box-shadow: 0 0 20px rgba(255,100,180,0.3), 0 0 40px rgba(50,220,220,0.15), inset 0 0 20px rgba(255,100,180,0.08);
+            text-shadow: 0 0 12px rgba(255,150,220,0.8);
+        }
+        .mode-btn.active.lightning {
+            background: linear-gradient(135deg, rgba(180,180,255,0.22), rgba(0,150,255,0.22));
+            border-color: rgba(180,180,255,0.45);
+            box-shadow: 0 0 20px rgba(180,180,255,0.35), 0 0 40px rgba(0,150,255,0.15);
+            text-shadow: 0 0 12px rgba(200,200,255,0.8);
+        }
+        .mode-btn.active.void {
+            background: linear-gradient(135deg, rgba(160,50,255,0.22), rgba(255,50,180,0.22));
+            border-color: rgba(180,80,255,0.45);
+            box-shadow: 0 0 20px rgba(160,50,255,0.35), 0 0 40px rgba(255,50,180,0.15);
+            text-shadow: 0 0 12px rgba(200,100,255,0.8);
+        }
+        .mode-btn .key-hint { display: inline-block; margin-right: 7px; font-size: 9px; opacity: 0.4; }
+
+        /* ── Gesture hints ── */
+        #gesture-hints {
+            position: absolute; top: 24px; right: 30px;
+            display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+        }
+        .hint-row { display: flex; align-items: center; gap: 9px; opacity: 0.35; transition: opacity 0.3s; }
+        .hint-row:hover { opacity: 0.7; }
+        .hint-icon { font-size: 15px; }
+        .hint-text { font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: rgba(255,255,255,0.7); }
+
+        /* ── Orb panel ── */
+        #orb-panel {
+            position: absolute; left: 28px; top: 50%; transform: translateY(-50%);
+            display: flex; flex-direction: column; gap: 20px; align-items: center;
+        }
+        .orb-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+        .orb {
+            width: 36px; height: 36px; border-radius: 50%;
+            border: 1px solid rgba(255,255,255,0.1);
+            transition: box-shadow 0.2s, opacity 0.2s; opacity: 0.25;
+        }
+        .orb.left-orb  { background: radial-gradient(circle at 40% 35%, #ff9de0, #ff2da0); }
+        .orb.right-orb { background: radial-gradient(circle at 40% 35%, #9efffe, #00c8c8); }
+        .orb-label { font-size: 8px; letter-spacing: 0.3em; text-transform: uppercase; color: rgba(255,255,255,0.2); }
+
+        /* ── Screenshot button ── */
+        #snap-btn {
+            position: absolute; bottom: 40px; right: 30px;
+            pointer-events: all; cursor: pointer;
+            padding: 10px 18px; border-radius: 30px;
+            border: 1px solid rgba(255,255,255,0.15);
+            background: rgba(0,0,0,0.45);
+            backdrop-filter: blur(10px);
+            color: rgba(255,255,255,0.55);
+            font-family: 'Raleway', sans-serif; font-size: 10px;
+            letter-spacing: 0.22em; text-transform: uppercase;
+            transition: all 0.3s; user-select: none;
+            display: flex; align-items: center; gap: 8px;
+        }
+        #snap-btn:hover { color: #fff; border-color: rgba(255,150,210,0.5); box-shadow: 0 0 18px rgba(255,100,180,0.3); }
+        #snap-flash {
+            position: fixed; inset: 0; background: #fff;
+            opacity: 0; pointer-events: none; z-index: 200;
+            transition: opacity 0.1s;
+        }
+        #snap-flash.flash { opacity: 0.6; }
+
+        /* ── Trail clear button ── */
+        #clear-btn {
+            position: absolute; bottom: 40px; left: 85px;
+            pointer-events: all; cursor: pointer;
+            padding: 10px 18px; border-radius: 30px;
+            border: 1px solid rgba(255,255,255,0.1);
+            background: rgba(0,0,0,0.4);
+            backdrop-filter: blur(10px);
+            color: rgba(255,255,255,0.4);
+            font-family: 'Raleway', sans-serif; font-size: 10px;
+            letter-spacing: 0.22em; text-transform: uppercase;
+            transition: all 0.3s; user-select: none;
+        }
+        #clear-btn:hover { color: #fff; border-color: rgba(80,240,240,0.4); box-shadow: 0 0 14px rgba(0,220,220,0.25); }
+
+        /* ── Ambient blobs ── */
+        #ambient { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+        .ambient-blob { position: absolute; border-radius: 50%; filter: blur(90px); opacity: 0.06; animation: drift 12s ease-in-out infinite alternate; }
+        .blob1 { width: 500px; height: 500px; background: #ff5ec0; top: -100px; left: -100px; animation-delay: 0s; }
+        .blob2 { width: 400px; height: 400px; background: #00e5e5; bottom: -80px; right: -80px; animation-delay: -6s; }
+        @keyframes drift { from { transform: translate(0,0) scale(1); } to { transform: translate(40px,30px) scale(1.12); } }
+
+        /* ── Vignette ── */
+        #vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,0.7) 100%); pointer-events: none; }
+
+        /* ── Emoji layer ── */
+        #emoji-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+        .gesture-emoji {
+            position: absolute; font-size: 52px;
+            transform: translateX(-50%) scale(0);
+            animation: emojiPop 2.2s ease-out forwards;
+            filter: drop-shadow(0 0 18px rgba(255,150,220,0.9)) drop-shadow(0 0 35px rgba(80,240,240,0.5));
+            z-index: 20; user-select: none;
+        }
+        @keyframes emojiPop {
+            0%   { transform: translateX(-50%) scale(0)    translateY(0px);    opacity: 0; }
+            15%  { transform: translateX(-50%) scale(1.4)  translateY(-10px);  opacity: 1; }
+            30%  { transform: translateX(-50%) scale(1.0)  translateY(-20px);  opacity: 1; }
+            80%  { transform: translateX(-50%) scale(1.0)  translateY(-90px);  opacity: 1; }
+            100% { transform: translateX(-50%) scale(0.8)  translateY(-140px); opacity: 0; }
+        }
+
+        /* ── Confetti ── */
+        .confetti-piece {
+            position: absolute; width: 10px; height: 10px; border-radius: 2px;
+            pointer-events: none; z-index: 15;
+            animation: confettiFall 1.8s ease-in forwards;
+        }
+        @keyframes confettiFall {
+            0%   { transform: translateY(0) rotate(0deg) scale(1); opacity: 1; }
+            100% { transform: translateY(220px) rotate(540deg) scale(0.4); opacity: 0; }
+        }
+
+        /* ── Combo toast ── */
+        #combo-toast {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+            font-family: 'Cormorant Garamond', serif; font-style: italic;
+            font-size: clamp(42px, 7vw, 80px); font-weight: 300;
+            letter-spacing: 0.1em; pointer-events: none; z-index: 50;
+            background: linear-gradient(120deg, #ffb0e8, #ffff80, #80ffff);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+            filter: drop-shadow(0 0 30px rgba(255,200,100,0.6));
+            transition: transform 0.25s cubic-bezier(0.34,1.56,0.64,1), opacity 0.4s;
+            opacity: 0;
+        }
+        #combo-toast.show { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+
+        /* ── Gesture legend ── */
+        #gesture-legend {
+            position: absolute; bottom: 110px; right: 28px;
+            display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
+        }
+        .legend-title { font-size: 8px; letter-spacing: 0.4em; text-transform: uppercase; color: rgba(255,255,255,0.18); margin-bottom: 4px; }
+        .legend-row {
+            display: flex; align-items: center; gap: 8px;
+            background: rgba(0,0,0,0.28); border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 20px; padding: 4px 12px 4px 8px;
+            backdrop-filter: blur(8px);
+        }
+        .legend-emoji { font-size: 14px; }
+        .legend-desc { font-size: 9px; letter-spacing: 0.12em; color: rgba(255,255,255,0.28); text-transform: uppercase; }
+    </style>
+</head>
+<body>
+
+<!-- Intro -->
+<div id="intro">
+    <div id="intro-title">Arcane Hands</div>
+    <div id="intro-sub">Open your hands to begin</div>
+</div>
+
+<video id="input_video"></video>
+<canvas id="output_canvas"></canvas>
+<canvas id="trail_canvas"></canvas>
+<div id="snap-flash"></div>
+
+<!-- UI -->
+<div id="ui">
+    <div id="ambient"><div class="ambient-blob blob1"></div><div class="ambient-blob blob2"></div></div>
+    <div id="vignette"></div>
+    <div id="emoji-layer"></div>
+
+    <!-- Title -->
+    <div id="title-bar">
+        <div id="app-name">Arcane Hands</div>
+        <div id="app-sub">Hand FX Studio</div>
+    </div>
+
+    <!-- Score -->
+    <div id="score-wrap">
+        <div id="score-val">0</div>
+        <div id="combo-label">COMBO!</div>
+    </div>
+
+    <!-- Gesture hints -->
+    <div id="gesture-hints">
+        <div class="hint-row"><span class="hint-icon">🖐</span><span class="hint-text">Open hand — summon</span></div>
+        <div class="hint-row"><span class="hint-icon">🤏</span><span class="hint-text">Pinch — draw neon trail</span></div>
+        <div class="hint-row"><span class="hint-icon">☝️</span><span class="hint-text">Gesture — trigger emoji</span></div>
+    </div>
+
+    <!-- Orbs -->
+    <div id="orb-panel">
+        <div class="orb-wrap"><div class="orb left-orb" id="orb-left"></div><div class="orb-label">L</div></div>
+        <div class="orb-wrap"><div class="orb right-orb" id="orb-right"></div><div class="orb-label">R</div></div>
+    </div>
+
+    <!-- Gesture legend -->
+    <div id="gesture-legend">
+        <div class="legend-title">Gestures</div>
+        <div class="legend-row"><span class="legend-emoji">☝️</span><span class="legend-desc">Index → 😊</span></div>
+        <div class="legend-row"><span class="legend-emoji">👍</span><span class="legend-desc">Thumb → 👍</span></div>
+        <div class="legend-row"><span class="legend-emoji">🖕</span><span class="legend-desc">Middle → 💍</span></div>
+        <div class="legend-row"><span class="legend-emoji">🤙</span><span class="legend-desc">Pinky+Thumb → 🤙</span></div>
+        <div class="legend-row"><span class="legend-emoji">✌️</span><span class="legend-desc">Peace → ✌️</span></div>
+        <div class="legend-row"><span class="legend-emoji">🤘</span><span class="legend-desc">Rock → 🤘</span></div>
+        <div class="legend-row"><span class="legend-emoji">🖖</span><span class="legend-desc">Vulcan → 🖖</span></div>
+    </div>
+
+    <!-- Mode switcher -->
+    <div id="mode-panel">
+        <div id="mode-label">Choose your power</div>
+        <div id="mode-buttons">
+            <div class="mode-btn active pink-cyan" data-mode="pink_cyan" onclick="setMode('pink_cyan',this)"><span class="key-hint">1</span>Pink · Cyan</div>
+            <div class="mode-btn lightning"        data-mode="lightning"  onclick="setMode('lightning',this)"><span class="key-hint">2</span>Storm</div>
+            <div class="mode-btn void"             data-mode="void"       onclick="setMode('void',this)"><span class="key-hint">3</span>Void</div>
+        </div>
+    </div>
+
+    <!-- Buttons -->
+    <div id="snap-btn" onclick="takeScreenshot()">📸 <span>Capture</span></div>
+    <div id="clear-btn" onclick="clearTrails()">✦ Clear Trails</div>
+</div>
+
+<div id="combo-toast">✨ COMBO!</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+// ── Elements ──
+const videoEl   = document.getElementById('input_video');
+const mainCanvas = document.getElementById('output_canvas');
+const trailCanvas = document.getElementById('trail_canvas');
+const ctx       = mainCanvas.getContext('2d');
+const trailCtx  = trailCanvas.getContext('2d');
+const orbLeft   = document.getElementById('orb-left');
+const orbRight  = document.getElementById('orb-right');
+const emojiLayer= document.getElementById('emoji-layer');
+const scoreVal  = document.getElementById('score-val');
+const comboLabel= document.getElementById('combo-label');
+const comboToast= document.getElementById('combo-toast');
+const snapFlash = document.getElementById('snap-flash');
+
+// ── State ──
+let startTime = null;
+let particles = [];
+let lightningBolts = [];
+let currentPower = 'pink_cyan';
+let lightningIntensity = 0;
+let handIntensities = [0, 0];
+let handSurges = [0, 0];
+let lastHandOpenState = [false, false];
+let trailPoints = { left: [], right: [] };
+let isPinchingLeft = false, isPinchingRight = false;
+
+// Score / Combo
+let score = 0;
+let comboCount = 0;
+let lastGestureTime = {};
+let comboTimer = null;
+
+// Audio context
+let audioCtx = null;
+function getAudio() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    return audioCtx;
+}
+
+function playTone(freq, type = 'sine', duration = 0.18, vol = 0.18) {
+    try {
+        const ac = getAudio();
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.connect(gain); gain.connect(ac.destination);
+        osc.type = type; osc.frequency.value = freq;
+        gain.gain.setValueAtTime(vol, ac.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + duration);
+        osc.start(); osc.stop(ac.currentTime + duration);
+    } catch(e) {}
+}
+
+function playGestureSound(gesture) {
+    const sounds = {
+        'index':    () => { playTone(880, 'sine',     0.22, 0.2); playTone(1320, 'sine', 0.15, 0.1); },
+        'thumbsup': () => { playTone(440, 'triangle', 0.3,  0.2); playTone(660,  'sine', 0.2,  0.15); },
+        'middle':   () => { playTone(220, 'sawtooth', 0.25, 0.18); },
+        'shaka':    () => { playTone(330, 'sine',     0.35, 0.2); playTone(495,  'sine', 0.25, 0.15); playTone(660, 'sine', 0.15, 0.1); },
+        'peace':    () => { playTone(528, 'sine',     0.28, 0.2); playTone(660,  'sine', 0.18, 0.12); },
+        'rock':     () => { playTone(110, 'sawtooth', 0.4,  0.25); playTone(220, 'square', 0.3, 0.15); },
+        'vulcan':   () => { playTone(741, 'sine',     0.35, 0.2); playTone(987,  'sine', 0.25, 0.15); playTone(1174,'sine',0.15,0.1); },
+    };
+    if (sounds[gesture]) sounds[gesture]();
+}
+
+// ── Screenshot ──
+function takeScreenshot() {
+    const merged = document.createElement('canvas');
+    merged.width  = mainCanvas.width;
+    merged.height = mainCanvas.height;
+    const mctx = merged.getContext('2d');
+    mctx.save(); mctx.scale(-1,1); mctx.translate(-merged.width, 0);
+    mctx.drawImage(mainCanvas, 0, 0);
+    mctx.restore();
+    mctx.drawImage(trailCanvas, 0, 0);
+
+    snapFlash.classList.add('flash');
+    playTone(1200, 'sine', 0.08, 0.3);
+    setTimeout(() => snapFlash.classList.remove('flash'), 200);
+
+    const link = document.createElement('a');
+    link.download = `arcane-hands-${Date.now()}.png`;
+    link.href = merged.toDataURL();
+    link.click();
+}
+
+// ── Clear trails ──
+function clearTrails() {
+    trailCtx.clearRect(0, 0, trailCanvas.width, trailCanvas.height);
+    trailPoints = { left: [], right: [] };
+    playTone(300, 'sine', 0.15, 0.12);
+}
+
+// ── Mode setter ──
+function setMode(mode, el) {
+    currentPower = mode;
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+    playTone(660, 'sine', 0.12, 0.15);
+}
+
+document.addEventListener('keydown', e => {
+    if (e.key === '1') setMode('pink_cyan',  document.querySelector('[data-mode="pink_cyan"]'));
+    if (e.key === '2') setMode('lightning',  document.querySelector('[data-mode="lightning"]'));
+    if (e.key === '3') setMode('void',       document.querySelector('[data-mode="void"]'));
+    if (e.key === 'c' || e.key === 'C') clearTrails();
+});
+
+// ── Score ──
+function addScore(pts, isCombo) {
+    score += pts;
+    scoreVal.textContent = score;
+    scoreVal.classList.add('bump');
+    setTimeout(() => scoreVal.classList.remove('bump'), 180);
+    if (isCombo) {
+        comboCount++;
+        comboLabel.classList.add('visible');
+        if (comboCount >= 3) showComboToast();
+        clearTimeout(comboTimer);
+        comboTimer = setTimeout(() => { comboCount = 0; comboLabel.classList.remove('visible'); }, 2000);
+    }
+}
+
+function showComboToast() {
+    const msgs = ['✨ COMBO!', '🔥 HOT!', '💫 AMAZING!', '⚡ INSANE!', '🌸 BEAUTIFUL!'];
+    comboToast.textContent = msgs[Math.min(comboCount - 3, msgs.length - 1)];
+    comboToast.classList.add('show');
+    playTone(880, 'sine', 0.1, 0.25); playTone(1320, 'sine', 0.15, 0.2);
+    setTimeout(() => comboToast.classList.remove('show'), 1200);
+}
+
+// ── Confetti ──
+function spawnConfetti(x, y, count = 18) {
+    const colors = ['#ff6eb4','#7ef5f5','#fff','#ffb0ff','#b0ffff','#ffe0ff'];
+    for (let i = 0; i < count; i++) {
+        const el = document.createElement('div');
+        el.className = 'confetti-piece';
+        el.style.background = colors[Math.floor(Math.random() * colors.length)];
+        const cx = window.innerWidth - x; // mirror
+        el.style.left = (cx + (Math.random()-0.5)*120) + 'px';
+        el.style.top  = y + 'px';
+        el.style.animationDuration = (1.2 + Math.random()*0.8) + 's';
+        el.style.animationDelay    = (Math.random()*0.3) + 's';
+        el.style.width  = (8 + Math.random()*8) + 'px';
+        el.style.height = (8 + Math.random()*8) + 'px';
+        emojiLayer.appendChild(el);
+        setTimeout(() => el.remove(), 2200);
+    }
+}
+
+// ── Gesture emoji ──
+function spawnEmoji(emoji, x, y, handKey) {
+    const now = Date.now();
+    if (lastGestureTime[handKey] && now - lastGestureTime[handKey] < 1800) return;
+    lastGestureTime[handKey] = now;
+
+    const el = document.createElement('div');
+    el.className = 'gesture-emoji';
+    el.textContent = emoji;
+    el.style.left = (window.innerWidth - x) + 'px';
+    el.style.top  = y + 'px';
+    emojiLayer.appendChild(el);
+    setTimeout(() => el.remove(), 2400);
+
+    addScore(10, true);
+}
+
+// ── Gesture detection ──
+function isFingerExtended(lm, tipIdx, pipIdx) {
+    const w = lm[0];
+    return Math.hypot(lm[tipIdx].x - w.x, lm[tipIdx].y - w.y) >
+           Math.hypot(lm[pipIdx].x - w.x, lm[pipIdx].y - w.y);
+}
+
+function detectGesture(lm) {
+    const w  = lm[0];
+    const thumbTip = lm[4], thumbIp = lm[3];
+    const thumbUp   = Math.hypot(thumbTip.x - w.x, thumbTip.y - w.y) >
+                      Math.hypot(thumbIp.x  - w.x, thumbIp.y  - w.y);
+    const indexExt  = isFingerExtended(lm, 8, 6);
+    const middleExt = isFingerExtended(lm, 12, 10);
+    const ringExt   = isFingerExtended(lm, 16, 14);
+    const pinkyExt  = isFingerExtended(lm, 20, 18);
+
+    // Vulcan 🖖 — index+middle up, ring+pinky up, gap between
+    if (indexExt && middleExt && ringExt && pinkyExt && !thumbUp) return { emoji: '🖖', label: 'vulcan' };
+    // ✌️ Peace
+    if (indexExt && middleExt && !ringExt && !pinkyExt && !thumbUp) return { emoji: '✌️', label: 'peace' };
+    // 🤘 Rock
+    if (indexExt && pinkyExt && !middleExt && !ringExt)             return { emoji: '🤘', label: 'rock' };
+    // ☝️ Index
+    if (indexExt && !middleExt && !ringExt && !pinkyExt)            return { emoji: '😊', label: 'index' };
+    // 🤙 Shaka
+    if (thumbUp && pinkyExt && !indexExt && !middleExt && !ringExt) return { emoji: '🤙', label: 'shaka' };
+    // 👍 Thumb
+    if (thumbUp && !indexExt && !middleExt && !ringExt && !pinkyExt)return { emoji: '👍', label: 'thumbsup' };
+    // 💍 Middle
+    if (middleExt && !indexExt && !ringExt && !pinkyExt)            return { emoji: '💍', label: 'middle' };
+
+    return null;
+}
+
+// ── Hand helpers ──
+const HAND_CONNECTIONS = [
+    [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
+    [5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],
+    [13,17],[17,18],[18,19],[19,20],[0,17]
+];
+
+const pointingState = {
+    left:  { frames: 0, active: false, lastWrist: null },
+    right: { frames: 0, active: false, lastWrist: null }
+};
+
+function isPinchingInternal(lm, state) {
+    const thumb = lm[4], index = lm[8], wrist = lm[0];
+    let velocity = 0;
+    if (state.lastWrist) velocity = Math.hypot(wrist.x - state.lastWrist.x, wrist.y - state.lastWrist.y);
+    state.lastWrist = { x: wrist.x, y: wrist.y };
+    if (velocity > 0.05) return false;
+
+    const fingers = [12,16,20], pips = [10,14,18];
+    let openCount = 0;
+    for (let i = 0; i < 3; i++) {
+        const tip = lm[fingers[i]], pip = lm[pips[i]];
+        if (Math.hypot(tip.x - wrist.x, tip.y - wrist.y) > Math.hypot(pip.x - wrist.x, pip.y - wrist.y)) openCount++;
+    }
+    if (openCount < 2) return false;
+
+    const pinchDist = Math.hypot(thumb.x - index.x, thumb.y - index.y);
+    const handSize  = Math.hypot(lm[9].x - wrist.x, lm[9].y - wrist.y);
+    return pinchDist < handSize * 0.35;
+}
+
+function checkPinching(lm, isRight) {
+    const state = isRight ? pointingState.right : pointingState.left;
+    const raw = isPinchingInternal(lm, state);
+    if (raw) { state.frames = 5; state.active = true; }
+    else { state.frames--; if (state.frames <= 0) state.active = false; }
+    return state.active;
+}
+
+function isHandOpen(lm) {
+    let open = 0;
+    const w = lm[0];
+    const tips = [8,12,16,20], pips = [6,10,14,18];
+    for (let i = 0; i < tips.length; i++) {
+        const tip = lm[tips[i]], pip = lm[pips[i]];
+        if (Math.hypot(tip.x-w.x, tip.y-w.y) > Math.hypot(pip.x-w.x, pip.y-w.y)) open++;
+    }
+    return open >= 3;
+}
+
+// ── Particles ──
+function spawnPink(x, y, drawing=false) {
+    if (!drawing && Math.random() > handIntensities[0]) return;
+    const n = drawing ? 2 : 1;
+    for (let i=0;i<n;i++) particles.push({
+        x: x+(Math.random()-.5)*(drawing?10:15), y: y+(Math.random()-.5)*(drawing?10:15),
+        vx: drawing?0:(Math.random()-.5)*4, vy: drawing?0:(-(Math.random()*10)-4)-handSurges[0]*20,
+        life:1.0, decay:drawing?0.0055:0.058, size:drawing?(Math.random()*20+20):(Math.random()*22+8), type:'pink'
+    });
+}
+function spawnCyan(x, y, drawing=false) {
+    if (!drawing && Math.random() > handIntensities[1]) return;
+    const n = drawing ? 2 : 1;
+    for (let i=0;i<n;i++) particles.push({
+        x: x+(Math.random()-.5)*(drawing?10:15), y: y+(Math.random()-.5)*(drawing?10:15),
+        vx: drawing?0:(Math.random()-.5)*4, vy: drawing?0:(-(Math.random()*5)-2)-handSurges[1]*15,
+        life:1.0, decay:drawing?0.0055:0.058, size:drawing?(Math.random()*20+20):(Math.random()*20+5), type:'cyan'
+    });
+}
+function spawnVoid(x, y, isLeft) {
+    const idx = isLeft?0:1;
+    if (Math.random() > handIntensities[idx]) return;
+    particles.push({
+        x: x+(Math.random()-.5)*15, y: y+(Math.random()-.5)*15,
+        vx:(Math.random()-.5)*3, vy:-(Math.random()*7)-2-handSurges[idx]*18,
+        life:1.0, decay:0.055, size:Math.random()*24+8, type:isLeft?'void_purple':'void_magenta'
+    });
+}
+function spawnLightning(x, y) {
+    if (Math.random() > lightningIntensity) return;
+    const bolt=[]; let cx=x, cy=y;
+    for(let i=0;i<25;i++){
+        bolt.push({x:cx,y:cy});
+        cx+=(Math.random()-.5)*80; cy+=(Math.random()-.8)*80;
+    }
+    lightningBolts.push({ path:bolt, life:1.0, color: Math.random()>.5?'#ffb0e8':'#80ffff' });
+}
+
+function drawParticle(p) {
+    const g = ctx.createRadialGradient(p.x,p.y,0, p.x,p.y,p.size);
+    if (p.type==='pink') {
+        g.addColorStop(0,   `rgba(255,255,255,${p.life})`);
+        g.addColorStop(0.2, `rgba(255,180,220,${p.life*.9})`);
+        g.addColorStop(0.5, `rgba(255,60,160,${p.life*.5})`);
+        g.addColorStop(1,   `rgba(120,0,80,0)`);
+    } else if (p.type==='cyan') {
+        g.addColorStop(0,   `rgba(255,255,255,${p.life})`);
+        g.addColorStop(0.2, `rgba(180,255,255,${p.life*.9})`);
+        g.addColorStop(0.5, `rgba(0,220,220,${p.life*.5})`);
+        g.addColorStop(1,   `rgba(0,60,100,0)`);
+    } else if (p.type==='void_purple') {
+        g.addColorStop(0,   `rgba(220,180,255,${p.life})`);
+        g.addColorStop(0.3, `rgba(140,40,255,${p.life*.8})`);
+        g.addColorStop(0.7, `rgba(40,0,80,${p.life*.4})`);
+        g.addColorStop(1,   `rgba(0,0,0,0)`);
+    } else if (p.type==='void_magenta') {
+        g.addColorStop(0,   `rgba(255,200,240,${p.life})`);
+        g.addColorStop(0.3, `rgba(220,40,160,${p.life*.8})`);
+        g.addColorStop(0.7, `rgba(80,0,60,${p.life*.4})`);
+        g.addColorStop(1,   `rgba(0,0,0,0)`);
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+}
+
+// ── Neon trails ──
+function drawTrail(hand, x, y, isPinch) {
+    const pts = trailPoints[hand];
+    if (isPinch) {
+        pts.push({ x, y });
+        if (pts.length > 2) {
+            const color = hand === 'left'
+                ? ['rgba(255,80,180,0.9)','rgba(255,80,180,0.0)']
+                : ['rgba(80,240,240,0.9)','rgba(80,240,240,0.0)'];
+            trailCtx.save();
+            trailCtx.globalCompositeOperation = 'source-over';
+            trailCtx.lineCap = 'round'; trailCtx.lineJoin = 'round';
+
+            // Outer glow
+            trailCtx.strokeStyle = color[0]; trailCtx.lineWidth = 18; trailCtx.globalAlpha = 0.18;
+            trailCtx.shadowBlur = 30; trailCtx.shadowColor = color[0];
+            trailCtx.beginPath(); trailCtx.moveTo(pts[pts.length-2].x, pts[pts.length-2].y);
+            trailCtx.lineTo(x, y); trailCtx.stroke();
+
+            // Core line
+            trailCtx.lineWidth = 3; trailCtx.globalAlpha = 0.95; trailCtx.shadowBlur = 12;
+            trailCtx.beginPath(); trailCtx.moveTo(pts[pts.length-2].x, pts[pts.length-2].y);
+            trailCtx.lineTo(x, y); trailCtx.stroke();
+            trailCtx.restore();
+        }
+    } else {
+        pts.length = 0;
+    }
+}
+
+// ── Fade trails slowly ──
+function fadeTrails() {
+    trailCtx.globalCompositeOperation = 'destination-out';
+    trailCtx.fillStyle = 'rgba(0,0,0,0.012)';
+    trailCtx.fillRect(0, 0, trailCanvas.width, trailCanvas.height);
+    trailCtx.globalCompositeOperation = 'source-over';
+}
+
+// ── Main render ──
+function onResults(results) {
+    mainCanvas.width  = trailCanvas.width  = window.innerWidth;
+    mainCanvas.height = trailCanvas.height = window.innerHeight;
+    if (!startTime) startTime = Date.now();
+
+    ctx.save();
+    ctx.clearRect(0,0,mainCanvas.width,mainCanvas.height);
+    ctx.drawImage(results.image, 0, 0, mainCanvas.width, mainCanvas.height);
+
+    // Dark overlay
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = 'rgba(5,0,10,0.52)';
+    ctx.fillRect(0,0,mainCanvas.width,mainCanvas.height);
+    ctx.globalCompositeOperation = 'source-over';
+
+    fadeTrails();
+
+    if (results.multiHandLandmarks) {
+        let anyOpen = false;
+        results.multiHandLandmarks.forEach(lm => { if (isHandOpen(lm)) anyOpen = true; });
+
+        if (currentPower === 'lightning') {
+            lightningIntensity += anyOpen ? 0.08 : -0.05;
+        } else {
+            lightningIntensity -= 0.1;
+        }
+        lightningIntensity = Math.max(0, Math.min(1, lightningIntensity));
+
+        if (lightningIntensity > 0.01 && Math.random() < 0.5 * lightningIntensity) {
+            ctx.fillStyle = `rgba(220,200,255,${0.2*lightningIntensity})`;
+            ctx.fillRect(0,0,mainCanvas.width,mainCanvas.height);
+        }
+
+        orbLeft.style.opacity = orbRight.style.opacity = '0.18';
+
+        results.multiHandLandmarks.forEach((lm, idx) => {
+            const label   = results.multiHandedness[idx].label;
+            const isRight = label === 'Right';
+            const ti      = isRight ? 1 : 0;
+            const handKey = isRight ? 'right' : 'left';
+
+            const isOpen  = isHandOpen(lm);
+            const isPinch = checkPinching(lm, isRight);
+
+            // Intensity
+            if (currentPower !== 'lightning') {
+                handIntensities[ti] += (isOpen || isPinch) ? 0.05 : -0.15;
+            } else {
+                handIntensities[ti] -= 0.15;
+                if (isOpen) {
+                    [4,8,12,16,20].forEach(i => {
+                        const pt = lm[i];
+                        if (Math.random()<0.07) spawnLightning(pt.x*mainCanvas.width, pt.y*mainCanvas.height);
+                    });
+                }
+            }
+
+            if (isOpen && !lastHandOpenState[ti]) handSurges[ti] = 1.0;
+            lastHandOpenState[ti] = isOpen;
+            handSurges[ti] *= 0.92; if (handSurges[ti]<0.01) handSurges[ti]=0;
+            handIntensities[ti] = Math.max(0, Math.min(1, handIntensities[ti]));
+
+            // Orbs
+            const orbEl = isRight ? orbRight : orbLeft;
+            const oi = handIntensities[ti];
+            orbEl.style.opacity = (0.18 + oi*0.82).toString();
+            const gc = isRight ? `rgba(0,210,210,${oi*.9})` : `rgba(255,60,170,${oi*.9})`;
+            orbEl.style.boxShadow = oi > 0.05 ? `0 0 ${12+oi*30}px ${gc}, 0 0 ${4+oi*14}px ${gc}` : 'none';
+
+            // Neon trail
+            const indexTip = lm[8], thumbTip = lm[4];
+            const tx = ((indexTip.x+thumbTip.x)/2) * mainCanvas.width;
+            const ty = ((indexTip.y+thumbTip.y)/2) * mainCanvas.height;
+            drawTrail(handKey, tx, ty, isPinch);
+
+            // Score for holding particles
+            if (isOpen && handIntensities[ti] > 0.7 && Math.random() < 0.04) addScore(1, false);
+
+            // Gesture emoji
+            const gesture = detectGesture(lm);
+            if (gesture) {
+                const wx = lm[0].x * mainCanvas.width;
+                const wy = lm[0].y * mainCanvas.height - 60;
+                const gkey = label + ti;
+                const now = Date.now();
+                if (!lastGestureTime[gkey] || now - lastGestureTime[gkey] >= 1800) {
+                    playGestureSound(gesture.label);
+                    if (gesture.label === 'rock' || gesture.label === 'vulcan') spawnConfetti(wx, wy, 22);
+                }
+                spawnEmoji(gesture.emoji, wx, wy, gkey);
+            }
+
+            const intensity = handIntensities[ti];
+            if (intensity <= 0.01) return;
+
+            const palm = lm[9];
+            const lx = palm.x * mainCanvas.width;
+            const ly = palm.y * mainCanvas.height;
+
+            ctx.globalCompositeOperation = 'screen';
+
+            if (currentPower === 'pink_cyan') {
+                if (!isRight) {
+                    const fl = Math.sin(Date.now()*.022)*25;
+                    const g = ctx.createRadialGradient(lx,ly,0, lx,ly,520+fl);
+                    g.addColorStop(0, `rgba(255,80,180,${.42*intensity})`);
+                    g.addColorStop(.5,`rgba(220,20,120,${.14*intensity})`);
+                    g.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle=g; ctx.fillRect(0,0,mainCanvas.width,mainCanvas.height);
+                    lm.forEach(pt => spawnPink(pt.x*mainCanvas.width, pt.y*mainCanvas.height));
+                    HAND_CONNECTIONS.forEach(([s,e]) => spawnPink(
+                        ((lm[s].x+lm[e].x)/2)*mainCanvas.width, ((lm[s].y+lm[e].y)/2)*mainCanvas.height));
+                } else {
+                    const fl = Math.sin(Date.now()*.011)*20;
+                    const g = ctx.createRadialGradient(lx,ly,0, lx,ly,400+fl);
+                    g.addColorStop(0, `rgba(80,240,240,${.38*intensity})`);
+                    g.addColorStop(.5,`rgba(0,180,200,${.1*intensity})`);
+                    g.addColorStop(1, 'rgba(0,0,0,0)');
+                    ctx.fillStyle=g; ctx.fillRect(0,0,mainCanvas.width,mainCanvas.height);
+                    lm.forEach(pt => spawnCyan(pt.x*mainCanvas.width, pt.y*mainCanvas.height));
+                    HAND_CONNECTIONS.forEach(([s,e]) => spawnCyan(
+                        ((lm[s].x+lm[e].x)/2)*mainCanvas.width, ((lm[s].y+lm[e].y)/2)*mainCanvas.height));
+                }
+            } else if (currentPower === 'void') {
+                const isLeft2 = !isRight;
+                const fl = Math.sin(Date.now()*.016)*22;
+                const g = ctx.createRadialGradient(lx,ly,0, lx,ly,480+fl);
+                if (isLeft2) {
+                    g.addColorStop(0, `rgba(160,60,255,${.42*intensity})`);
+                    g.addColorStop(.5,`rgba(80,0,200,${.14*intensity})`);
+                } else {
+                    g.addColorStop(0, `rgba(255,50,180,${.42*intensity})`);
+                    g.addColorStop(.5,`rgba(160,0,120,${.14*intensity})`);
+                }
+                g.addColorStop(1,'rgba(0,0,0,0)');
+                ctx.fillStyle=g; ctx.fillRect(0,0,mainCanvas.width,mainCanvas.height);
+                lm.forEach(pt => spawnVoid(pt.x*mainCanvas.width, pt.y*mainCanvas.height, isLeft2));
+                HAND_CONNECTIONS.forEach(([s,e]) => spawnVoid(
+                    ((lm[s].x+lm[e].x)/2)*mainCanvas.width, ((lm[s].y+lm[e].y)/2)*mainCanvas.height, isLeft2));
+            }
+
+            ctx.globalCompositeOperation = 'source-over';
+        });
+    }
+
+    // Draw particles
+    ctx.globalCompositeOperation = 'lighter';
+    particles = particles.filter(p => {
+        p.x += p.vx; p.y += p.vy; p.life -= (p.decay||0.058);
+        if (p.life<=0) return false;
+        drawParticle(p); return true;
+    });
+
+    // Draw lightning
+    lightningBolts = lightningBolts.filter(b => {
+        b.life -= 0.1;
+        if (b.life<=0 || b.path.length===0) return false;
+        ctx.beginPath(); ctx.moveTo(b.path[0].x, b.path[0].y);
+        for (let i=1;i<b.path.length;i++) ctx.lineTo(b.path[i].x, b.path[i].y);
+
+        ctx.save(); ctx.globalCompositeOperation='lighter';
+        ctx.strokeStyle=b.color; ctx.lineWidth=20; ctx.globalAlpha=b.life*.3;
+        ctx.shadowBlur=30; ctx.shadowColor=b.color; ctx.stroke(); ctx.restore();
+
+        ctx.save(); ctx.globalCompositeOperation='lighter';
+        ctx.strokeStyle=b.color; ctx.lineWidth=6; ctx.globalAlpha=b.life*.6; ctx.stroke(); ctx.restore();
+
+        ctx.save(); ctx.globalCompositeOperation='source-over';
+        ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.globalAlpha=b.life; ctx.stroke(); ctx.restore();
+
+        return true;
+    });
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
+}
+
+// ── MediaPipe ──
+const hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+hands.setOptions({ maxNumHands:2, modelComplexity:1, minDetectionConfidence:0.65, minTrackingConfidence:0.65 });
+hands.onResults(onResults);
+
+const camera = new Camera(videoEl, {
+    onFrame: async () => { await hands.send({ image: videoEl }); },
+    width: 1280, height: 720
+});
+camera.start();
+</script>
+</body>
+</html>
